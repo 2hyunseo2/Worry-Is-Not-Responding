@@ -13,7 +13,9 @@
   [hidden] { display: none !important; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: #1f6fd0; }
   body, button { font-family: Tahoma, "돋움", Dotum, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  /* 3D 본 화면. canvas 전체가 아니라 #view에만 적용한다 (시점 사진·돛 미리보기 등 작은 캔버스가 화면 크기로 늘어나지 않게).
+     dvh는 쓰지 않고, 실제 그리는 해상도는 fit()이 이 요소의 표시 크기에 맞춘다 */
+  #view { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; display: block; cursor: grab; }
   #view:active { cursor: grabbing; }
 
   /* 로파이: 아주 옅은 주사선 */
@@ -106,9 +108,9 @@
   .switch { display: flex; align-items: center; justify-content: space-between; gap: 6px; } .switch i { width: 30px; height: 15px; border-radius: 9px; border: 1px solid #7d8f9e; background: linear-gradient(#b9c4cd, #e6ecf1); position: relative; } .switch i::after { content: ""; position: absolute; top: 0; left: 0; width: 13px; height: 13px; border-radius: 50%; background: linear-gradient(#fff, #c8d6e2); box-shadow: 0 0 0 1px #7d8f9e; transition: left .2s; } .switch[aria-checked="true"] i { background: linear-gradient(#6fc22c, #c1f08a); border-color: #4f9a1f; } .switch[aria-checked="true"] i::after { left: 15px; }
 
   /* 캐릭터 사전 */
-  #archive { width: 540px; left: calc(50vw - 270px * var(--ui)); top: min(60px, 7vh); overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; filter: drop-shadow(0 8px 16px rgba(60,35,0,.45)); }
+  #archive { width: 540px; left: calc(50vw - 270px * var(--ui)); top: min(60px, 7vh); overflow: visible; border: 0; border-radius: 0; background: none; box-shadow: none; }
   #archive .bar { width: 230px; padding: 9px 8px 9px 16px; color: #5b3a00; font-size: 15px; text-shadow: 0 1px 0 #ffe9a8; border: 0; border-radius: 10px 16px 0 0; background: linear-gradient(#ffe08a, #f5b52c); }
-  .cyber { position: relative; padding: 14px; color: #3d2b08; border-radius: 0 10px 10px 10px; background: linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,0) 70px), linear-gradient(#f5b52c, #ffcf4d 60px, #f3ae22); display: grid; gap: 10px; }
+  .cyber { box-shadow: 0 8px 18px rgba(60,35,0,.45); position: relative; padding: 14px; color: #3d2b08; border-radius: 0 10px 10px 10px; background: linear-gradient(rgba(255,255,255,.55), rgba(255,255,255,0) 70px), linear-gradient(#f5b52c, #ffcf4d 60px, #f3ae22); display: grid; gap: 10px; }
   .cyber p { margin: 0; } #arch-count { font-size: 15px; font-weight: 700; } #arch-warn { padding: 7px 9px; font-size: 12px; color: #3b3100; background: #ffffe1; }
   .tools { display: flex; flex-wrap: wrap; gap: 6px; } .tools button[aria-pressed="true"] { background: linear-gradient(#fff, #cfeafd); border-color: #2483cb; font-weight: 700; } .tools label { padding: 6px 8px; font-size: 13px; color: #1c3a57; background: #eef4f9; border-radius: 3px; } .tools input { font-size: 12px; width: 150px; }
   #arch-list { max-height: calc((100vh - 120px) / var(--ui) - 110px); min-height: 160px; overflow: auto; display: grid; gap: 8px; align-content: start; padding-right: 4px; } #arch-list:focus-visible { outline: 2px solid #2483cb; }
@@ -307,7 +309,9 @@ renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;    // 또렷한 한낮 그림자
-let pixelRatio = Math.min(devicePixelRatio, 2);
+const screenRatio = () => Math.min(window.devicePixelRatio || 1, 2); // 레티나는 2배, 그 이상은 2배로 제한
+let pixelRatio = screenRatio();
+renderer.setPixelRatio(pixelRatio); // 첫 로드 시점
 
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(HORIZON, 45, 330);
@@ -1279,11 +1283,14 @@ addEventListener('pointerup', () => down = null); addEventListener('pointercance
 const introR = () => { const tan = Math.tan(camera.fov * Math.PI / 360); return Math.min(SH / 2 / tan, SW / 2 / (tan * camera.aspect)) * .97; }; // 화면이 뷰를 완전히 덮는 거리
 function uiScale() { // 작은 노트북부터 4K까지 버튼과 글씨가 비슷한 크기로 보이게
   const W = innerWidth, H = innerHeight, c = (v, a, b) => Math.min(b, Math.max(a, v)), flat = W > H * 1.3 && H < 560; let ui = flat ? c(H / 600, .7, 1) : c(Math.min(W / 1440, H / 810), .82, 3), narrow = !flat && (W / ui < 1060 || W < H); if (narrow) ui = c(Math.min(W / 400, H / 740), .8, 2);
+  if (Math.abs(ui - 1) < .12) ui = 1; // 1배에 가까우면 딱 1배로: Safari에서 글자가 소수 배율로 번지지 않게
   document.documentElement.style.setProperty('--ui', ui); document.body.classList.toggle('narrow', narrow); const compact = narrow || flat, f = $('#panel').classList; if (compact !== uiScale.was) { f.toggle('folded', compact); $('#fold').setAttribute('aria-expanded', !compact); uiScale.was = compact; } document.body.classList.toggle('flat', flat);
 }
+let viewW = innerWidth, viewH = innerHeight;
 function fit() { uiScale();
-  const w = innerWidth, h = innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix();
-  renderer.setPixelRatio(pixelRatio); renderer.setSize(w, h, false);
+  // CSS로 실제 표시되는 크기를 재서 그대로 그린다: 화면과 그림의 비율이 어긋나 늘어나는 일이 없다
+  const w = viewW = el.clientWidth || innerWidth, h = viewH = el.clientHeight || innerHeight; camera.aspect = w / h; camera.updateProjectionMatrix();
+  pixelRatio = screenRatio(); renderer.setPixelRatio(pixelRatio); renderer.setSize(w, h, false);
   const tan = Math.tan(camera.fov * Math.PI / 360);
   HOME.r = Math.max(SH / 2 / tan / .97, SW / 2 / (tan * camera.aspect) / .97);  // 화면이 뷰를 거의 채우는 거리
   const r0 = WIDE.r; WIDE.r = Math.min(32, 17 * Math.max(1, 1.25 / camera.aspect));
@@ -1292,7 +1299,11 @@ function fit() { uiScale();
   if (!atHome && !tween && r0 !== WIDE.r) camera.position.sub(controls.target).multiplyScalar(WIDE.r / r0).add(controls.target); // 창 크기가 바뀌면 보이는 범위도 맞춘다
   if (atHome) place(introOn ? introR() : HOME.r, HOME.theta, HOME.phi);
 }
-addEventListener('resize', fit);
+let sizeChanged = false;
+function onResize() { sizeChanged = false; renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); fit(); }
+addEventListener('resize', onResize);
+// Safari는 첫 로드 직후나 도구 막대가 움직일 때 resize 없이 크기만 바뀌기도 한다 → 캔버스의 표시 크기를 직접 지켜본다
+new ResizeObserver(() => { sizeChanged = el.clientWidth !== viewW || el.clientHeight !== viewH; }).observe(el); // 실제 조정은 다음 프레임을 그리기 직전에 해서 깜빡이지 않는다
 
 /* ───────────── 효과음: 유리 · 물방울 · 바람 · 뱃고동 (모두 합성) ─────────────
    클릭할 때마다 다음 음으로 넘어가서, 이것저것 누르다 보면 선율이 이어진다. */
@@ -1847,7 +1858,7 @@ function takePhoto() {
   const was = scene.children.map(o => [o, o.visible]); for (const o of scene.children) if (!o.isLight && o !== A.root) o.visible = false; const m0 = mode; mode = 'solid'; A.own.forEach(applyMode); A.sign.grp.visible = false;
   renderer.setScissorTest(true); renderer.setViewport(0, 0, w / pr, h / pr); renderer.setScissor(0, 0, w / pr, h / pr); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(scene, photoCam);
   const c = Object.assign(document.createElement('canvas'), { width: w, height: h }); c.getContext('2d').drawImage(el2, 0, el2.height - h, w, h, 0, 0, w, h); photos.set(k, c); if (photos.size > 300) photos.delete(photos.keys().next().value);
-  renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); mode = m0; for (const [o, v] of was) o.visible = v; removeAvatar(A); photo(look, canvas);
+  renderer.setScissorTest(false); renderer.setViewport(0, 0, viewW, viewH); mode = m0; for (const [o, v] of was) o.visible = v; removeAvatar(A); photo(look, canvas);
 }
 
 /* 사전 창 */
@@ -2023,6 +2034,7 @@ function updateKbSign(t) { kbSign.grp.visible = !introOn && !atHome && !done.has
   for (let i = 0; i < 8; i++) { const c = document.createElement('canvas'), t = i / 8 * Math.PI * 2 / 1.3; for (let j = 0; j < 6; j++) poseAvatar(A, .05, t); snapshot(c, 252, 280, c2, [A.root]); INTRO.sprite.push(c); }
   removeAvatar(A);
   // 시점 버튼의 작은 사진도 실제 장면에서 촬영
+  cx.setTransform(CS, 0, 0, CS, 0, 0); drawBlue(cx, 30); screenTex.needsUpdate = true; folder.position.copy(homeAt); folder.rotation.set(-.14, .42, 0); folder.scale.setScalar(1.15); flap.rotation.x = .2; drawLabel(); drawSheet(null);
   for (const b of document.querySelectorAll('[data-view]')) { const c = b.querySelector('canvas'), g = c.getContext('2d'), V = VIEWS[b.dataset.view], W = c.width, H = c.height;
     if (b.dataset.view === 'near') { g.save(); g.scale(W / CW * 1.12, W / CW * 1.12); g.translate(-30, -70); drawBlue(g, 30); g.restore(); continue; }
     if (b.dataset.view === 'follow') { g.drawImage(wall, 0, 0, wall.width, wall.width * H / W, 0, 0, W, H); g.drawImage(INTRO.sprite[0], W / 2 - H * .52, -H * .06, H * 1.04, H * 1.15); continue; }
@@ -2032,24 +2044,26 @@ Promise.race([Promise.all([document.fonts.load('800 36px "Intro Myeongjo"', '근
 
 
 /* ───────────── 루프 + 느린 기기 자동 조절 ───────────── */
-let last = performance.now(), acc = 0, frames = 0, cuts = 0;
+/* 선명도(pixelRatio)는 절대 낮추지 않는다. Safari는 저전력 모드 등에서 30fps(33ms)로 고정되는데,
+   이전에는 이를 '느린 기기'로 보고 해상도를 2배 → 1배까지 깎아 흐려졌다. 정말 느릴 때(20fps 미만)만 눈에 덜 띄는 것부터 줄인다 */
+let last = performance.now(), acc = 0, frames = 0, cuts = 0, warm = 0, frameNo = 0;
 function adapt(dt) {
   acc += dt; if (++frames < 90) return;
-  const avg = acc / frames; acc = frames = 0;
-  if (avg > .030 && cuts < 4) {
-    cuts++;
-    if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio * .75); fit(); }
-    else { grassMesh.count = Math.floor(grassMesh.count * .7); entries.find(e => e.solid === grassMesh).points.count = grassMesh.count; showStatus(); }
+  const avg = acc / frames; acc = frames = 0; if (++warm < 3) return; // 처음 몇 초는 셰이더 준비로 느린 것이 정상
+  if (avg > .050 && cuts < 4) {
+    if (++cuts === 1) renderer.shadowMap.autoUpdate = false; // 그림자를 두 프레임에 한 번만 갱신
+    else { grassMesh.count = Math.floor(grassMesh.count * .85); entries.find(e => e.solid === grassMesh).points.count = grassMesh.count; }
   }
 }
 function tick(dt) {
+  if (sizeChanged || screenRatio() !== pixelRatio) onResize(); // 레티나 ↔ 일반 모니터로 창을 옮기면 resize 없이 픽셀 배율만 바뀐다
   time.value += dt * (calm ? .25 : 1); const t = time.value;
   updateCables(t); drawScreen(t); updateKeys(dt); glass.visible = mode === 'solid' && !introOn && (introExit < 0 || introExit > .8);
   if (ended) return; updateLeave(dt); updateClock(dt); updateGacha(dt, t); updateAvatars(dt, t); updateWorld(dt, t); updateFollow(dt); updateBook(dt, t); releaseFocus(); stepCamera(dt); applyFocus(dt); updateGuide(dt); updateNav(dt); updateKbSign(t);
 }
 function frame(now) {
   const raw = (now - last) / 1000; last = now;
-  tick(Math.min(raw, .05)); if (!ended) { takePhoto(); renderer.render(scene, camera); }
+  tick(Math.min(raw, .05)); if (!ended) { takePhoto(); if (!renderer.shadowMap.autoUpdate) renderer.shadowMap.needsUpdate = frameNo++ % 2 === 0; renderer.render(scene, camera); }
   if (raw < .5) adapt(raw);
 }
 fit(); setMode('solid'); drawScreen(0, true);
